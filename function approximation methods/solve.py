@@ -20,9 +20,9 @@ USA_POPULATION = np.array([
     179_323_175, 203_211_926, 226_545_805, 248_709_873, 281_421_906,
     308_745_538,
 ])
-SWEDEN_YEARS = np.arange(1995, 2026, 5)
+SWEDEN_YEARS = np.arange(2000, 2026, 5)
 SWEDEN_POPULATION = np.array([
-    8_837_496, 8_882_792, 9_047_752, 9_415_570, 9_851_017, 10_379_295,
+    8_882_792, 9_047_752, 9_415_570, 9_851_017, 10_379_295,
     10_605_529,
 ])
 METHOD_STYLES = (
@@ -94,18 +94,37 @@ def main():
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.5), layout="constrained")
     cases = (
         ("США", USA_YEARS, USA_POPULATION, axes[0]),
-        ("Швеция", SWEDEN_YEARS[:-1], SWEDEN_POPULATION[:-1], None),
-        ("Швеция", SWEDEN_YEARS[1:], SWEDEN_POPULATION[1:], axes[1]),
+        ("Швеция", SWEDEN_YEARS, SWEDEN_POPULATION, axes[1]),
     )
     for country, years, population, ax in cases:
         models = fit(years[:-1], population[:-1])
         target = (years[-1] - years[-2]) / (years[1] - years[0])
         print_results(country, years[-1], population[-1], [1e6 * model(target) for model in models])
-        if ax is not None:
-            plot_population(ax, country, years[:-1], population[:-1], models, years[-1], population[-1])
+        plot_population(ax, country, years[:-1], population[:-1], models, years[-1], population[-1])
+
+    usa_models = fit(USA_YEARS[:-1], USA_POPULATION[:-1])
+    inset = axes[0].inset_axes([0.48, 0.44, 0.45, 0.28])
+    for (name, color, marker), model in zip(METHOD_STYLES[1:], usa_models[1:]):
+        value = model(1)
+        inset.scatter(2010, value, color=color, marker=marker, zorder=3)
+        inset.annotate(
+            name, (2010, value), xytext=(-8, 0), textcoords="offset points",
+            ha="right", va="center", fontsize=8,
+        )
+    inset.scatter(2010, USA_POPULATION[-1] / 1e6, color="0.12", marker="X", zorder=3)
+    inset.annotate(
+        "Перепись", (2010, USA_POPULATION[-1] / 1e6),
+        xytext=(-8, 0), textcoords="offset points", ha="right", va="center", fontsize=8,
+    )
+    inset.set(title="США, 2010 год", ylim=(305, 317), xlim=(2009.5, 2010.15))
+    inset.set_title("США, 2010 год", fontsize=10)
+    inset.set_xticks([])
+    inset.set_yticks([305, 310, 315])
+    inset.tick_params(labelsize=8)
+    inset.grid(axis="y", alpha=0.25)
 
     FIGURE_DIR.mkdir(exist_ok=True)
-    fig.savefig(FIGURE_DIR / "population.png", dpi=150, metadata={"Software": None})
+    fig.savefig(FIGURE_DIR / "population.png", dpi=150)
     if args.show:
         plt.show()
     plt.close(fig)
