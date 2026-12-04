@@ -15,6 +15,12 @@
 
 <img src="nonlinear%20equations/figures/convergence.png" width="660" alt="Сходимость методов решения четырёх нелинейных задач">
 
+### [4. Методы приближения функций](function%20approximation%20methods/)
+
+Оценить численность населения по задаче VI.9.29. Сравнить многочлен Ньютона, естественный кубический сплайн с прогонкой и квадратичное приближение по МНК.
+
+<img src="function%20approximation%20methods/figures/population.png" width="660" alt="Экстраполяция численности населения США и Швеции">
+
 ## Проекты
 
 ### [PDE-Solver — тепло от потолка](PDE-Solver/)
