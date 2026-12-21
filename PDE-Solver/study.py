@@ -1,15 +1,3 @@
-"""Численное исследование: python study.py
-
-1. Якоби, Зейдель и SOR на сетке 40 × 30 × 26 шагов: общий старт 20 °C, общий порог невязки.
-2. Граничные условия, рёбра и вершины, невязка, принцип максимума, случай A = 0.
-3. Сеточная сходимость: добавка от нагрева против ряда Фурье; полное поле на вложенных сетках
-   вдали от граней.
-4. Горизонтальные срезы и вертикальный профиль при исходном нагреве; затухание рисунка
-   потолка с глубиной по слагаемым формулы.
-
-Пишет results.json и рисунки figures/convergence.png, figures/depth-decay.png.
-"""
-
 from dataclasses import replace
 import itertools
 import json
@@ -57,6 +45,7 @@ def environment():
             "python": platform.python_version(), "numpy": np.__version__}
 
 
+# Якоби, Зейдель и SOR на одной сетке: итерации, оценка, время и ошибка.
 def compare_methods(grid):
     exact = discrete_exact(grid)
     solutions, rows = [], []
@@ -86,6 +75,7 @@ def compare_methods(grid):
     return solutions, rows, gains
 
 
+# Число итераций SOR при разных ω.
 def omega_scan(grid, omegas):
     result = []
     for omega in omegas:
@@ -114,6 +104,7 @@ def junction_rule_error(T):
     return worst
 
 
+# Проверки решения: значения на гранях, правило средних на стыках, невязка, принцип максимума.
 def boundary_checks(sol):
     T, grid = sol.T, sol.grid
     x, y, _ = grid.axes
@@ -143,6 +134,7 @@ def boundary_checks(sol):
     }
 
 
+# Случай A = 0: потолок везде 20 °C, поле задают только стены.
 def zero_amplitude(grid):
     T = solve(grid, replace(DEFAULT_CEILING, amplitude=0.0), tol=TOL).T
     inner = T[1:-1, 1:-1, 1:-1]
@@ -180,9 +172,7 @@ def increment_convergence(steps):
 
 
 def full_field_convergence(steps, margin=0.5):
-    """Полное поле: скачки на стыках граней портят сходимость у рёбер, поэтому
-    разности вложенных сеток меряем в max-норме только в узлах не ближе margin
-    к любой грани. Эталона нет: порядок оценён по трём сеткам, log2(d1/d2)."""
+    """Полное поле: разности вложенных сеток вдали от граней, порядок по трём сеткам."""
     fields = []
     for h in steps:
         grid = Grid.with_step(h)
@@ -207,11 +197,7 @@ def full_field_convergence(steps, margin=0.5):
 
 
 def slice_summary(grid, heights):
-    """Пределы температуры на горизонтальных слоях при исходном нагреве.
-
-    interior — только внутренние узлы слоя, layer — вместе с узлами на стенах;
-    increment — max T(A) − T(A = 0) по внутренним узлам слоя (влияние нагрева потолка).
-    """
+    """Пределы температуры на горизонтальных слоях при исходном нагреве."""
     T = solve(grid, tol=TOL_FINE).T
     T0 = solve(grid, replace(DEFAULT_CEILING, amplitude=0.0), tol=TOL_FINE).T
     rows = []
@@ -238,8 +224,7 @@ def profile_summary(grid, T, T0, point, height):
 
 
 def crossing(depths, values, level):
-    """Глубина, на которой доля амплитуды падает до level: линейная интерполяция
-    между соседними слоями сетки; возвращает и сам интервал слоёв."""
+    """Глубина, на которой доля амплитуды падает до level (линейная интерполяция)."""
     k = int(np.flatnonzero(values <= level)[0])
     d0, d1, a0, a1 = depths[k - 1], depths[k], values[k - 1], values[k]
     return {"depth": float(d0 + (a0 - level) / (a0 - a1) * (d1 - d0)),
@@ -247,25 +232,19 @@ def crossing(depths, values, level):
 
 
 def depth_decay(grid):
-    """Доля амплитуды на срезе относительно потолка для каждого слагаемого.
-
-    Компонента — T(только это слагаемое) − T(A = 0) при тех же стенах; для волн —
-    разность расчётов с m, n и с m = n = 0, то есть только осциллирующая часть R.
-    Амплитуда на слое — max |компоненты| по узлам слоя; нормируем на max по
-    открытой грани потолка, то есть на амплитуду этой компоненты в данных.
-    """
+    """Доля амплитуды на срезе относительно потолка для каждого слагаемого."""
     c = DEFAULT_CEILING
     background = solve(grid, replace(c, amplitude=0.0), tol=TOL_FINE).T
 
     def component(ceiling):
         return solve(grid, ceiling, tol=TOL_FINE).T - background
 
-    wave_full = component(c.only("wave"))
-    wave_flat = component(replace(c.only("wave"), m=0, n=0))
+    periodic_full = component(c.only("periodic"))
+    periodic_flat = component(replace(c.only("periodic"), m=0, n=0))
     parts = {
         "Пятно 1": component(c.only("spot1")),
         "Пятно 2": component(c.only("spot2")),
-        f"Волны m = n = {c.m}": wave_full - wave_flat,
+        f"Узор m = n = {c.m}": periodic_full - periodic_flat,
     }
     _, _, z = grid.axes
     depths = (LZ - z)[::-1]
@@ -279,11 +258,11 @@ def depth_decay(grid):
                          "tenth": crossing(depths, values, 0.1), "fraction_at_depth": at}
         print(f"  {name}: амплитуда на потолке {top:.2f} °C, 50 % — {summary[name]['half']['depth']:.2f} м, "
               f"10 % — {summary[name]['tenth']['depth']:.2f} м (между слоями {summary[name]['tenth']['between']})")
-    k_wave = 2 * pi * sqrt((c.m / LX) ** 2 + (c.n / LY) ** 2)
-    summary["wave_k"] = k_wave
-    summary["wave_tenth_estimate"] = log(10) / k_wave
+    k_periodic = 2 * pi * sqrt((c.m / LX) ** 2 + (c.n / LY) ** 2)
+    summary["periodic_k"] = k_periodic
+    summary["periodic_tenth_estimate"] = log(10) / k_periodic
     summary["grid"] = f"{grid.nx} × {grid.ny} × {grid.nz}"
-    print(f"  оценка для гармоники k = {k_wave:.2f} 1/м: exp(−kd) = 0,1 при d = {log(10) / k_wave:.2f} м")
+    print(f"  оценка для гармоники k = {k_periodic:.2f} 1/м: exp(−kd) = 0,1 при d = {log(10) / k_periodic:.2f} м")
     return depths, curves, summary
 
 

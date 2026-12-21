@@ -1,13 +1,3 @@
-"""Скриншот работающего стенда для README.
-
-1. Запустите стенд: python app.py
-2. В другом окне терминала: python screenshot.py [ширина высота [файл]]
-   По умолчанию 1920 × 1080 → figures/app.png.
-
-Нужен Google Chrome, Chromium или Microsoft Edge. Путь находится автоматически
-для Windows, macOS и Linux; другой путь можно задать переменной окружения CHROME.
-"""
-
 import os
 from pathlib import Path
 import shutil
