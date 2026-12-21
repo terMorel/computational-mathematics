@@ -1,9 +1,3 @@
-"""Рисунки Plotly, общие для стенда, отчёта и слайдов.
-
-Все виды одной комнаты рисуются на одной шкале scale = (cmin, cmax): от самой
-холодной грани до максимума потолка, округлённого вверх до 5 °C.
-"""
-
 import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
@@ -292,9 +286,7 @@ def room_figure(T, grid, params, view, scale, revision=0, title=None, walls=WALL
 # --- Тепловые карты срезов и профиль ---------------------------------------
 
 def _section_layout(fig, title, x_title, y_title, x_max, y_max):
-    # Plotly.react не меняет диапазон оси со связанным масштабом (scaleanchor), а у
-    # вертикального среза он зависит от направления: 4 м или 3 м. Нужный диапазон
-    # лежит в meta, и assets/axis_range.js выставляет его после перерисовки.
+    # Диапазон оси выставляет assets/axis_range.js по meta: Plotly.react его не меняет.
     fig.update_layout(**base_layout(title=_title(title), margin=dict(l=52, r=8, t=40, b=46),
                                     dragmode=False, meta={"xrange": [0, x_max], "yrange": [0, y_max]}))
     fig.update_xaxes(**axis(x_title, range=[0, x_max], constrain="domain", showgrid=False,
@@ -368,8 +360,7 @@ def profile_figure(T, grid, view, scale, title=None):
 
 
 def profile_compare_figure(T, T0, grid, point, height, scale, amplitude):
-    """Профиль T(z) под точкой при нагреве и при A = 0; значение на высоте height —
-    точкой прямо на кривой с подписью."""
+    """Профиль T(z) под точкой при нагреве и при A = 0."""
     _, _, z = grid.axes
     x, y = point
     heated, flat = column(T, grid, x, y), column(T0, grid, x, y)
@@ -445,15 +436,14 @@ def depth_figure(depths, curves, summary):
         fig.add_trace(go.Scatter(x=[d10], y=[0.1], mode="markers",
                                  marker=dict(size=11, color=color, line=dict(color="white", width=2)),
                                  hoverinfo="skip", showlegend=False))
-        # Подписи выносим со стрелкой в пустые места: самую мелкую деталь — вниз
-        # и влево (там кривых нет), остальные — вверх и вправо, одну над другой.
+        # Подписи со стрелками выносим в пустые места графика.
         k = crossings.index(d10)
         ax, ay = (-40, 36) if k == 0 else (55, -30 - 45 * (len(crossings) - 1 - k))
         fig.add_annotation(x=d10, y=0.1, text=f"{fmt(d10, 2)} м", showarrow=True, arrowhead=0,
                            arrowwidth=1.5, arrowcolor=color, ax=ax, ay=ay,
                            xanchor="right" if ax < 0 else "left", font=dict(size=15, color=INK),
                            bgcolor="rgba(252,252,251,0.9)")
-    k = summary["wave_k"]
+    k = summary["periodic_k"]
     lz = max(depths)
     estimate = np.sinh(k * (lz - depths)) / np.sinh(k * lz)
     fig.add_trace(go.Scatter(x=depths, y=estimate, mode="lines",

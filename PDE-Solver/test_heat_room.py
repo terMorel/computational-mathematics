@@ -119,7 +119,7 @@ class BoundaryTests(unittest.TestCase):
 
 
 class SolverTests(unittest.TestCase):
-    def test_wavefront_sweep_equals_pointwise_lexicographic_sweep(self):
+    def test_plane_sweep_equals_pointwise_lexicographic_sweep(self):
         grid = Grid(6, 5, 4)
         rng = np.random.default_rng(1)
         start = boundary_field(grid)

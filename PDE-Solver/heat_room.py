@@ -1,28 +1,15 @@
-"""Стационарное поле температуры в комнате [0, 4] × [0, 3] × [0, 2,6] м.
-
-Задача Дирихле для уравнения Лапласа ΔT = 0 (однородная среда, постоянная
-теплопроводность, без источников). Пять граней держат постоянные температуры,
-на потолке — формула с двумя гауссовыми пятнами и волнами на фоне 20 °C.
-
-Схема — семиточечный «крест» с шагами hx, hy, hz. Сеточная система решается
-методами Якоби, Зейделя и верхней релаксации (SOR).
-"""
-
 from dataclasses import dataclass, field, replace
 from math import cos, pi, sin, sqrt
 import time
 
 import numpy as np
 
-# --- Данные задачи -----------------------------------------------------------
-# Размеры комнаты, фон потолка 20 °C и веса слагаемых формулы потолка. Ниже —
-# температуры стен и пола (Walls), параметры одного пятна (Spot) и весь нагрев
-# потолка (Ceiling): сила A, волновые числа m, n, два пятна и веса слагаемых.
+# Данные задачи
 
 LX, LY, LZ = 4.0, 3.0, 2.6
 T_BACKGROUND = 20.0
 SPOT_WEIGHTS = (0.65, 0.30)
-BASE_LEVEL, WAVE_WEIGHT = 0.12, 0.15
+BASE_LEVEL, PERIODIC_WEIGHT = 0.12, 0.15
 
 
 @dataclass(frozen=True)
@@ -65,16 +52,16 @@ class Ceiling:
     spots: tuple = (Spot(0.33, 0.55, 0.16, 0.22), Spot(0.72, 0.35, 0.13, 0.17))
     base: float = BASE_LEVEL
     weights: tuple = SPOT_WEIGHTS
-    wave: float = WAVE_WEIGHT
+    periodic: float = PERIODIC_WEIGHT
 
     def only(self, part):
         """Потолок, на котором оставлено одно слагаемое формулы."""
-        zero = dict(base=0.0, weights=(0.0, 0.0), wave=0.0)
+        zero = dict(base=0.0, weights=(0.0, 0.0), periodic=0.0)
         keep = {
             "base": dict(base=self.base),
             "spot1": dict(weights=(self.weights[0], 0.0)),
             "spot2": dict(weights=(0.0, self.weights[1])),
-            "wave": dict(wave=self.wave),
+            "periodic": dict(periodic=self.periodic),
         }[part]
         return replace(self, **{**zero, **keep})
 
@@ -82,28 +69,21 @@ class Ceiling:
 DEFAULT_CEILING = Ceiling()
 
 
-# --- Температура потолка φ₆(x, y) --------------------------------------------
-# φ₆ = 20 + A · sin²πu · sin²πv · (0,12 + 0,65·G₁ + 0,30·G₂ + 0,15·R), u = x/Lx, v = y/Ly.
-# «Колпак» sin²πu · sin²πv обнуляет нагрев на краю потолка; G₁, G₂ — гауссовы
-# пятна, R — волновой узор. Считается сразу для целого массива точек.
+# Температура потолка φ₆(x, y)
 
 def ceiling_temperature(x, y, ceiling=DEFAULT_CEILING):
     u = np.asarray(x, dtype=float) / LX
     v = np.asarray(y, dtype=float) / LY
     gauss = [np.exp(-0.5 * (((u - s.u) / s.sx) ** 2 + ((v - s.v) / s.sy) ** 2))
              for s in ceiling.spots]
-    wave = 0.5 * (1.0 + np.sin(2 * pi * ceiling.m * u) * np.cos(2 * pi * ceiling.n * v))
+    periodic = 0.5 * (1.0 + np.sin(2 * pi * ceiling.m * u) * np.cos(2 * pi * ceiling.n * v))
     envelope = np.sin(pi * u) ** 2 * np.sin(pi * v) ** 2
     pattern = (ceiling.base + ceiling.weights[0] * gauss[0]
-               + ceiling.weights[1] * gauss[1] + ceiling.wave * wave)
+               + ceiling.weights[1] * gauss[1] + ceiling.periodic * periodic)
     return T_BACKGROUND + ceiling.amplitude * envelope * pattern
 
 
-# --- Сетка -------------------------------------------------------------------
-# Равномерная сетка с шагом h: размер массива узлов, число неизвестных и
-# коэффициенты 1/h² для шаблона «крест». Здесь же теория сходимости: границы
-# спектра оператора, спектральный радиус метода Якоби и оптимальный параметр
-# верхней релаксации τ (в коде — omega).
+# Сетка и оценки сходимости
 
 @dataclass(frozen=True)
 class Grid:
@@ -140,8 +120,7 @@ class Grid:
         return 1 / hx**2, 1 / hy**2, 1 / hz**2
 
     def spectrum_bounds(self):
-        """Границы спектра оператора A = −Λ на сетке с нулевыми граничными условиями:
-        λ_pqr = Σ (4/h²) sin²(pπ/2M) по осям; l = λ_111, L = λ_{M−1,M−1,M−1}."""
+        """Границы спектра l и L оператора A = −Λ."""
         parts = [(4 / h**2, pi / (2 * n)) for h, n in zip(self.steps, (self.nx, self.ny, self.nz))]
         low = sum(c * sin(a) ** 2 for c, a in parts)
         high = sum(c * cos(a) ** 2 for c, a in parts)
@@ -159,10 +138,7 @@ class Grid:
         return 2 / (1 + sqrt(1 - rho**2))
 
 
-# --- Граничные условия -------------------------------------------------------
-# Заполняем граничные узлы массива T: на каждой грани — её температура, на рёбрах
-# и в вершинах — среднее пределов соседних граней, внутри — начальное приближение.
-# junctions собирает ту же таблицу стыков для подсказок в 3D-сцене стенда.
+# Граничные условия
 
 FACES =(("стена x = 0", "x = 0"), ("стена x = 4 м", "x = 4"), ("стена y = 0", "y = 0"),
          ("стена y = 3 м", "y = 3"), ("пол z = 0", "z = 0"), ("потолок z = 2,6 м", "z = 2,6"))
@@ -186,20 +162,7 @@ def _faces(grid, ceiling, walls):
 
 
 def boundary_field(grid, ceiling=DEFAULT_CEILING, walls=WALLS, interior=T_BACKGROUND):
-    """Сеточная функция с граничными значениями; внутри — начальное приближение.
-
-    Соглашение на стыках. Узел, лежащий только на одной грани, получает значение
-    этой грани (на потолке — по формуле). Узел на ребре получает среднее
-    арифметическое предельных значений двух примыкающих граней, узел в вершине —
-    среднее трёх. Предел формулы потолка на его краю равен 20 °C. Значения
-    считаются по маскам граней, поэтому не зависят от порядка заполнения.
-
-    Семиточечный шаблон внутреннего узла (i, j, k) берёт соседей, у которых
-    меняется только один индекс. Сосед на границе имеет ровно один крайний
-    индекс — это узел открытой грани. Узлы рёбер (два крайних индекса) и вершин
-    (три) соседями внутренних узлов не бывают: на решение они не влияют
-    и нужны только для изображения границы.
-    """
+    """Сеточная функция с граничными значениями; внутри — начальное приближение."""
     shape = grid.shape
     faces = _faces(grid, ceiling, walls)
 
@@ -224,11 +187,7 @@ def boundary_field(grid, ceiling=DEFAULT_CEILING, walls=WALLS, interior=T_BACKGR
 
 
 def junctions(grid, ceiling=DEFAULT_CEILING, walls=WALLS):
-    """12 рёбер и 8 вершин: узлы стыка, примыкающие грани и их пределы.
-
-    Пределы берутся из той же таблицы граней, что и в boundary_field, поэтому
-    value совпадает со значением, которое решатель хранит в этих узлах.
-    """
+    """12 рёбер и 8 вершин: узлы стыка, примыкающие грани и их пределы."""
     shape = grid.shape
     masks = [np.broadcast_to(mask, shape) for mask, _, _ in _faces(grid, ceiling, walls)]
     limits = [float(edge) for _, _, edge in _faces(grid, ceiling, walls)]
@@ -248,11 +207,7 @@ def junctions(grid, ceiling=DEFAULT_CEILING, walls=WALLS):
     return result
 
 
-# --- Разностный оператор и невязка -------------------------------------------
-# Шаблон «крест» сразу во всех внутренних узлах через срезы массива: T[:-2] —
-# соседи с меньшим индексом, T[2:] — с бо́льшим. Матрица системы не собирается:
-# граничные значения лежат в том же массиве и сами попадают в правую часть.
-# Относительная невязка ‖ΛT‖ / ‖b‖ — критерий остановки итераций.
+# Разностный оператор и невязка
 
 def laplacian(T, grid):
     """Семиточечный разностный оператор Λ = Λx + Λy + Λz во внутренних узлах."""
@@ -276,21 +231,10 @@ def relative_residual(T, grid, norm_b):
     return float(np.abs(laplacian(T, grid)).max()) / norm_b
 
 
-# --- Порядок обхода для Зейделя и верхней релаксации -------------------------
-# Узлы группируются по диагональным плоскостям m + l + n = s и обходятся
-# плоскость за плоскостью. Результат тот же, что при обходе по одному узлу,
-# но каждая плоскость считается одной операцией numpy. Плоскости строятся
-# один раз для каждой сетки и хранятся в _WAVEFRONTS.
+# Обход по диагональным плоскостям для Зейделя и SOR
 
-class _Wavefront:
-    """Внутренние узлы, сгруппированные по плоскостям i + j + k = s.
-
-    Лексикографический обход (как у Зейделя в учебнике) берёт новые значения
-    соседей i−1, j−1, k−1 и старые — соседей i+1, j+1, k+1. Первые лежат на
-    плоскости s − 1, вторые — на s + 1, а узлы одной плоскости друг с другом
-    не соседствуют. Поэтому обновление плоскостей по очереди даёт те же числа,
-    что и поточечный обход, но каждая плоскость считается одной операцией numpy.
-    """
+class _Planes:
+    """Внутренние узлы, сгруппированные по плоскостям i + j + k = s."""
 
     def __init__(self, grid):
         nx, ny, nz = grid.shape
@@ -309,21 +253,18 @@ class _Wavefront:
         self.planes = np.split(flat, np.flatnonzero(np.diff(s)) + 1)
 
 
-_WAVEFRONTS = {}
+_PLANES = {}
 
 
-def _wavefront(grid):
-    if grid not in _WAVEFRONTS:
-        _WAVEFRONTS[grid] = _Wavefront(grid)
-    return _WAVEFRONTS[grid]
+def _planes(grid):
+    if grid not in _PLANES:
+        _PLANES[grid] = _Planes(grid)
+    return _PLANES[grid]
 
 
-# --- Итерационные методы: одна итерация --------------------------------------
-# Якоби: все шесть соседей берутся с прошлой итерации, весь массив считается
-# одной формулой — numpy сначала вычисляет правую часть, потом записывает.
-# Зейдель и верхняя релаксация: обход по плоскостям, соседи с меньшими
-# индексами уже пересчитаны. omega = 1 — Зейдель, 1 < omega < 2 — SOR.
+# Итерационные методы: одна итерация
 
+# Якоби: новое значение узла — взвешенное среднее шести соседей с прошлой итерации.
 def jacobi_sweep(T, grid):
     cx, cy, cz = grid.coefficients
     T[1:-1, 1:-1, 1:-1] = (cx * (T[:-2, 1:-1, 1:-1] + T[2:, 1:-1, 1:-1])
@@ -336,7 +277,7 @@ def relaxation_sweep(T, grid, omega):
     """Одна итерация верхней релаксации; при omega = 1 — метод Зейделя."""
     cx, cy, cz = grid.coefficients
     inv_diag = 1 / (2 * (cx + cy + cz))
-    front = _wavefront(grid)
+    front = _planes(grid)
     si, sj, sk = front.strides
 
     # Одномерный вид того же массива: соседи узла — сдвиги индекса на strides.
@@ -353,10 +294,7 @@ def relaxation_sweep(T, grid, omega):
             flat[idx] += omega * (seidel - flat[idx])
 
 
-# --- Решение задачи ----------------------------------------------------------
-# solve собирает всё вместе: граница и начальное поле, выбор метода и параметра,
-# итерации до порога невязки. Результат — Solution: поле, число итераций, история
-# невязки и время. predicted_iterations — теоретическая оценка ln(1/ε) / ln(1/ρ).
+# Решение задачи
 
 @dataclass
 class Solution:
@@ -375,12 +313,7 @@ class Solution:
 
 def solve(grid, ceiling=DEFAULT_CEILING, method="sor", tol=1e-8, omega=None,
           start=None, walls=WALLS, max_iterations=200_000):
-    """Итерации до ‖b − Av‖∞ / max(1, ‖b‖∞) ≤ tol.
-
-    method: "jacobi", "seidel" или "sor". Начальное приближение — 20 °C во всех
-    внутренних узлах или поле start (например, прошлый расчёт); граничные
-    значения всегда берутся новые.
-    """
+    """Итерации до ‖b − Av‖∞ / max(1, ‖b‖∞) ≤ tol."""
     # 1. Граница по новым данным; внутри — 20 °C или поле прошлого расчёта.
     T = boundary_field(grid, ceiling, walls)
     if start is not None:
@@ -397,7 +330,6 @@ def solve(grid, ceiling=DEFAULT_CEILING, method="sor", tol=1e-8, omega=None,
         raise ValueError(f"неизвестный метод: {method}")
 
     # 3. Итерации, пока относительная невязка больше tol; время меряется только для них.
-    #    Если сходимости нет или невязка стала бесконечной — ошибка.
     norm_b = rhs_norm(T, grid)
     residuals = [relative_residual(T, grid, norm_b)]
     began = time.perf_counter()
@@ -423,15 +355,10 @@ def predicted_iterations(grid, method, tol):
     return np.log(1 / tol) / -np.log(rho)
 
 
-# --- Точные решения для проверок (разделение переменных) -----------------
-# Эталоны, с которыми сравниваются итерации и схема. discrete_exact — точное
-# решение сеточной системы без итераций; continuous_increment — ряд Фурье для
-# добавки от нагрева в исходной задаче; increment и restrict нужны для проверки
-# порядка точности на вложенных сетках.
+# Точные решения для проверок (разделение переменных)
 
 def _products(a, b, c):
-    """a @ b @ c. Accelerate (BLAS numpy на macOS) иногда поднимает ложные
-    флаги переполнения в matmul при верном результате; здесь они не нужны."""
+    """a @ b @ c без ложных предупреждений о переполнении (Accelerate на macOS)."""
     with np.errstate(all="ignore"):
         result = a @ b @ c
     if not np.isfinite(result).all():
@@ -452,12 +379,7 @@ def _sinh_ratio(mu, steps):
 
 
 def _single_face(grid, axis, high, values):
-    """Точное решение сеточной задачи, где ненулевые данные только на одной грани.
-
-    values — значения во внутренних узлах грани. По двум касательным осям
-    раскладываем по собственным функциям sin(pπi/N); по нормали остаётся
-    разностное уравнение с решением sinh(μk)/sinh(μN), cosh μ = 1 + λ/(2c).
-    """
+    """Точное решение сеточной задачи, где ненулевые данные только на одной грани."""
     n = (grid.nx, grid.ny, grid.nz)
     c = grid.coefficients
     a, b = [ax for ax in range(3) if ax != axis]
@@ -496,13 +418,7 @@ def discrete_exact(grid, ceiling=DEFAULT_CEILING, walls=WALLS):
 
 
 def continuous_increment(grid, ceiling=DEFAULT_CEILING, modes=96, quadrature=1536):
-    """Добавка от нагрева потолка для дифференциальной задачи, в узлах сетки.
-
-    Это решение с данными θ = T_пот − 20 на потолке и нулём на остальных гранях:
-    θ = Σ a_pq sin(pπx/Lx) sin(qπy/Ly) sinh(k_pq z) / sinh(k_pq Lz).
-    Данные гладкие и на краю потолка обращаются в нуль, поэтому ряд сходится
-    быстро и годится эталоном для проверки второго порядка.
-    """
+    """Добавка от нагрева потолка для дифференциальной задачи, в узлах сетки."""
     # Коэффициенты Фурье данных потолка θ = φ₆ − 20 (квадратура на мелкой сетке).
     n = quadrature
     u = np.arange(1, n) / n
@@ -510,7 +426,7 @@ def continuous_increment(grid, ceiling=DEFAULT_CEILING, modes=96, quadrature=153
     s = _sine_matrix(n, u)[:modes]
     coef = (2 / n) ** 2 * _products(s, theta, s.T)
 
-    # Волновые числа гармоник и их затухание по высоте: sinh(kz) / sinh(kLz).
+    # Частоты гармоник k и их затухание по высоте: sinh(kz) / sinh(kLz).
     p = np.arange(1, modes + 1)[:, None]
     q = np.arange(1, modes + 1)[None, :]
     k = pi * np.sqrt((p / LX) ** 2 + (q / LY) ** 2)
@@ -524,11 +440,7 @@ def continuous_increment(grid, ceiling=DEFAULT_CEILING, modes=96, quadrature=153
 
 
 def increment(grid, ceiling=DEFAULT_CEILING, walls=WALLS, tol=1e-10):
-    """Добавка к фону: T при заданном нагреве минус T при A = 0 с теми же стенами.
-
-    Задача линейна, поэтому добавка не зависит от температур стен: это решение
-    с нулём на стенах и полу и данными T_пот − 20 на потолке.
-    """
+    """Добавка к фону: T при заданном нагреве минус T при A = 0 с теми же стенами."""
     heated = solve(grid, ceiling, tol=tol, walls=walls)
     background = solve(grid, replace(ceiling, amplitude=0.0), tol=tol, walls=walls)
     return heated.T - background.T

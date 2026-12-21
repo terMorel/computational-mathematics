@@ -1,13 +1,3 @@
-"""Презентация для защиты: python make_slides.py → presentation/PDE-Solver.pptx и .pdf
-
-Числа берутся из results.json (study.py), поля — из нового расчёта. Графики для
-слайдов экспортируются с крупным шрифтом, формулы рендерит matplotlib (mathtext).
-
-Сборка идёт во временной папке. PPTX и PDF в presentation/ заменяются только вместе
-и только после успешного экспорта PDF; при ошибке скрипт завершается с кодом 1,
-а прежняя пара файлов остаётся нетронутой.
-"""
-
 import json
 from math import log, log10, sqrt
 import os
@@ -277,7 +267,7 @@ def background(slide, color):
 
 
 def scripts(value):
-    """Разметка индексов: «D_{h}» — нижний, «T^{(i)}» — верхний. Возвращает куски и сдвиг базовой линии."""
+    """Разметка индексов: «D_{h}» — нижний, «T^{(i)}» — верхний."""
     out, pos = [], 0
     for match in re.finditer(r"([_^])\{([^}]*)\}", value):
         if match.start() > pos:
@@ -353,7 +343,7 @@ def takeaway(slide, x, y, w, h, value, size=16):
 
 
 def same_scale(slide, items):
-    """Несколько формул в одном масштабе: items — (путь, x, y, w, h); по левому краю, по центру h."""
+    """Несколько формул в одном масштабе, по левому краю."""
     sizes = [Image.open(path).size for path, *_ in items]
     k = min(min(w / iw, h / ih) for (_, _, _, w, h), (iw, ih) in zip(items, sizes))
     for (path, x, y, w, h), (iw, ih) in zip(items, sizes):
@@ -383,10 +373,7 @@ def badge(slide, x, y, value, d=0.34):
 
 
 def steps(slide, x, y, w, items, gap=0.18, size=15):
-    """Цепочка вывода: номер шага, подпись, под ней формулы; номера соединены линией.
-
-    items — (подпись, [(формула, высота), …], строк подписи). Все формулы цепочки
-    в одном масштабе. Возвращает нижний край последнего шага."""
+    """Цепочка вывода: номер шага, подпись, под ней формулы."""
     boxes, tops = [], []
     cy = y
     for label, formulas, lines in items:
@@ -473,7 +460,7 @@ def build(path):
     full = r["full_field_convergence"]
     checks = r["checks"]
     decay = r["depth_decay"]
-    spot1, spot2, wave = (decay[k] for k in decay if isinstance(decay[k], dict))
+    spot1, spot2, periodic = (decay[k] for k in decay if isinstance(decay[k], dict))
     slices = r["slices"]
     prof = r["profile"]
     by_depth = {round(row["depth"], 2): row for row in slices}
@@ -527,7 +514,7 @@ def build(path):
                    r"\left(0{,}12 + 0{,}65\,G_1 + 0{,}30\,G_2 + 0{,}15\,R\right)$",
         "gauss": r"$G_j = \exp\left(-\dfrac{1}{2}\left[\left(\dfrac{u - u_j}{\sigma_{xj}}\right)^2"
                  r" + \left(\dfrac{v - v_j}{\sigma_{yj}}\right)^2\right]\right)$",
-        "wave": r"$R = \dfrac{1}{2}\,(1 + \sin 2\pi m u\;\cos 2\pi n v),\qquad m = n = %d$" % DEFAULT_PARAMS["m"],
+        "periodic": r"$R = \dfrac{1}{2}\,(1 + \sin 2\pi m u\;\cos 2\pi n v),\qquad m = n = %d$" % DEFAULT_PARAMS["m"],
         "uv": r"$u = x / L_x,\qquad v = y / L_y,\qquad A = %s\,^{\circ}\mathrm{C}$" % amp,
         "cap": r"$\sin^2(\pi u)\,\sin^2(\pi v)$",
         "taylor": r"$T(x \pm h) = T \pm h\,T' + \dfrac{h^2}{2}\,T'' \pm \dfrac{h^3}{6}\,T''' + \dfrac{h^4}{24}\,T^{(4)}"
@@ -561,7 +548,7 @@ def build(path):
         "kpq": r"$k_{pq} = \pi\sqrt{(p/L_x)^2 + (q/L_y)^2}$",
         "order": r"$e_h \approx C h^{\,p} \quad\Rightarrow\quad p = \log_2 \dfrac{e_{2h}}{e_h}$",
         "mode": r"$\dfrac{\sinh k z}{\sinh k L_z} \approx e^{-k d},\qquad k = \sqrt{\alpha^2 + \beta^2}$",
-        "kwave": r"$k = 2\pi\sqrt{(m/L_x)^2 + (n/L_y)^2} = %s\ \mathrm{м}^{-1}$" % fmt(decay["wave_k"], 2).replace(",", "{,}"),
+        "kperiodic": r"$k = 2\pi\sqrt{(m/L_x)^2 + (n/L_y)^2} = %s\ \mathrm{м}^{-1}$" % fmt(decay["periodic_k"], 2).replace(",", "{,}"),
     }.items()}
 
     prs = Presentation()
@@ -621,12 +608,12 @@ def build(path):
     X = 6.95
     RW = W - M - X
     same_scale(s, [(F["uv"], X, 2.4, RW, 0.4), (F["cap"], X, 3.22, RW, 0.46),
-                   (F["gauss"], X, 4.34, RW, 0.64), (F["wave"], X, 5.38, RW, 0.5)])
+                   (F["gauss"], X, 4.34, RW, 0.64), (F["periodic"], X, 5.38, RW, 0.5)])
     for y, h, caption in ((2.84, 0.28, "Координаты на потолке от 0 до 1 и сила нагрева."),
                           (3.72, 0.52, "«Колпак»: обнуляет нагрев на краю, и потолок непрерывно переходит "
                                        "в фон 20 °C, как у пола."),
                           (5.0, 0.28, "Два гауссовых пятна — крупный масштаб."),
-                          (5.9, 0.28, "Волновой узор — мелкий масштаб.")):
+                          (5.9, 0.28, "Периодический узор — мелкий масштаб.")):
         text(s, X, y, RW, h, caption, size=15, color=INK_2)
     text(s, X, 6.3, RW, 0.6, "Разные масштабы взяты специально: видно, как быстро крупные и мелкие "
                              "детали гаснут вглубь.", size=14, color=INK_2)
@@ -637,8 +624,8 @@ def build(path):
     notes(s, "Потолок — фон 20 °C плюс нагрев. Нагрев умножен на квадраты синусов: этот «колпак» равен нулю "
              "на краю потолка, поэтому потолок плавно переходит к температуре фона. Внутри колпака — постоянная "
              f"часть, два гауссовых пятна с центрами ({num(x1, 2)}; {num(y1, 2)}) и ({num(x2, 2)}; {num(y2, 2)}) м "
-             f"и шириной {num(sx1, 2)}–{num(sy2, 2)} в долях размера потолка, и волновой узор. Пятна — крупный "
-             "масштаб, волны — мелкий; дальше увидим, что мелкие детали гаснут гораздо ближе к потолку. "
+             f"и шириной {num(sx1, 2)}–{num(sy2, 2)} в долях размера потолка, и периодический узор. Пятна — крупный "
+             "масштаб, узор — мелкий; дальше увидим, что мелкие детали гаснут гораздо ближе к потолку. "
              f"Максимум потолка — {num(checks['boundary_max'], 1)} °C.")
 
     # 4. Разностная схема «крест»
@@ -821,14 +808,14 @@ def build(path):
     text(s, X, 2.0, RW, 3.1, ["**Поле сглаживается с глубиной**, потому что температура в каждом узле — "
                               "среднее соседей: пики потолка расплываются, а новых экстремумов внутри "
                               "не возникает.",
-                              "Мелкие детали гаснут быстрее крупных: вклад гармоники с волновым числом k "
+                              "Мелкие детали гаснут быстрее крупных: вклад гармоники с частотой k "
                               "убывает как e^{−kd}.",
                               "Ниже метра поле задают в основном стены: холодная x = 0 и тёплая x = 4 м."],
          size=15, color=INK_2, after=8)
     takeaway(s, X, 5.35, RW, 1.55, f"Максимум внутри слоя: **{num(top['interior_max'], 2)} °C** на глубине 0,1 м, "
                                     f"**{num(deep['interior_max'], 2)} °C** на 1,3 м. На глубине 1 м нагрев "
                                     f"потолка добавляет не больше **{num(metre['increment_max'], 2)} °C**.", size=15)
-    notes(s, "Четыре горизонтальных среза одного поля на общей шкале. Под потолком видны оба пятна и волновой "
+    notes(s, "Четыре горизонтальных среза одного поля на общей шкале. Под потолком видны оба пятна и периодический "
              "узор; с глубиной пятна расплываются, а узор исчезает. Это прямое следствие уравнения: значение "
              "в узле — среднее соседей, поэтому острые детали сглаживаются, а мелкие гаснут быстрее крупных. "
              "Голубая полоса слева — холодная стена x = 0. На глубине 1,3 м внутренние узлы слоя лежат в "
@@ -857,7 +844,7 @@ def build(path):
     s = new_slide(prs, "Затухание неоднородностей с глубиной", "5 · Результаты")
     card(s, M, TOP, 7.45, 4.6)
     picture(s, img_decay, M + 0.1, TOP + 0.1, 7.25, 4.4)
-    takeaway(s, M, 6.15, 7.45, 0.75, f"10 % амплитуды остаётся на глубине: волны — **{num(wave['tenth']['depth'], 2)} м**, "
+    takeaway(s, M, 6.15, 7.45, 0.75, f"10 % амплитуды остаётся на глубине: узор — **{num(periodic['tenth']['depth'], 2)} м**, "
                                      f"пятно 2 — **{num(spot2['tenth']['depth'], 2)} м**, пятно 1 — "
                                      f"**{num(spot1['tenth']['depth'], 2)} м**.", size=15)
     X = 8.4
@@ -865,19 +852,19 @@ def build(path):
     text(s, X, TOP, RW, 0.35, "Одна гармоника потолка", size=17, bold=True)
     text(s, X, 1.85, RW, 0.62, "sin αx · sin βy на потолке убывает вглубь экспоненциально, d — глубина:",
          size=14, color=INK_2)
-    text(s, X, 3.3, RW, 0.35, "Волны m = n = 2", size=17, bold=True)
-    same_scale(s, [(F["mode"], X, 2.5, RW, 0.66), (F["kwave"], X, 3.68, RW, 0.5)])
-    text(s, X, 4.25, RW, 1.1, f"10 % остаётся при d = ln 10 / k ≈ {num(decay['wave_tenth_estimate'], 2)} м, "
-                              f"по расчёту — {num(wave['tenth']['depth'], 2)} м. Пятна широкие, в них малые k, "
+    text(s, X, 3.3, RW, 0.35, "Узор m = n = 2", size=17, bold=True)
+    same_scale(s, [(F["mode"], X, 2.5, RW, 0.66), (F["kperiodic"], X, 3.68, RW, 0.5)])
+    text(s, X, 4.25, RW, 1.1, f"10 % остаётся при d = ln 10 / k ≈ {num(decay['periodic_tenth_estimate'], 2)} м, "
+                              f"по расчёту — {num(periodic['tenth']['depth'], 2)} м. Пятна широкие, в них малые k, "
                               "поэтому они проникают глубже.", size=14, color=INK_2)
     text(s, X, 5.45, RW, 1.45, [[("Нормировка. ", {"bold": True, "color": INK}),
                                  ("Каждая кривая — максимум модуля компоненты на срезе, делённый на её "
                                   "максимум на потолке.", {})]], size=14, color=INK_2)
-    notes(s, "Откуда берётся затухание. Если на потолке одна гармоника — произведение синусов с волновыми "
-             "числами альфа и бета, — уравнение Лапласа решается разделением переменных, и по высоте она меняется "
+    notes(s, "Откуда берётся затухание. Если на потолке одна гармоника — произведение синусов с частотами "
+             "альфа и бета, — уравнение Лапласа решается разделением переменных, и по высоте она меняется "
              "как отношение гиперболических синусов, то есть почти как экспонента от глубины с показателем k. "
-             f"Для волнового узора k = {num(decay['wave_k'], 2)} обратного метра, и 10 % амплитуды остаётся на "
-             f"глубине около {num(decay['wave_tenth_estimate'], 2)} м — расчёт даёт {num(wave['tenth']['depth'], 2)}. "
+             f"Для периодического узора k = {num(decay['periodic_k'], 2)} обратного метра, и 10 % амплитуды остаётся на "
+             f"глубине около {num(decay['periodic_tenth_estimate'], 2)} м — расчёт даёт {num(periodic['tenth']['depth'], 2)}. "
              "Пятна широкие, в их разложении преобладают малые k, поэтому они проникают почти на метр глубже. "
              f"Каждая кривая нормирована на свой максимум на потолке, сетка {summary['grid']}.")
 
@@ -887,8 +874,8 @@ def build(path):
         ("Температура с глубиной", f"{num(top['interior_max'], 1)} → {num(deep['interior_max'], 1)} °C",
          f"Максимум слоя на глубине 0,1 и 1,3 м. В метре под потолком нагрев добавляет не больше "
          f"{num(metre['increment_max'], 2)} °C."),
-        ("Мелкий узор гаснет быстрее", f"{num(wave['tenth']['depth'], 2)} м",
-         f"Волны теряют 90 % амплитуды; пятнам нужно {num(spot2['tenth']['depth'], 2)} и "
+        ("Мелкий узор гаснет быстрее", f"{num(periodic['tenth']['depth'], 2)} м",
+         f"Узор теряет 90 % амплитуды; пятнам нужно {num(spot2['tenth']['depth'], 2)} и "
          f"{num(spot1['tenth']['depth'], 2)} м: затухание идёт как e^{{−kd}}."),
         ("Сравнение методов", f"{sor['iterations']} итераций",
          f"Верхняя релаксация с τ = {num(sor['omega'], 3)} против {sei['iterations']} у Зейделя и "
@@ -917,8 +904,7 @@ def build(path):
 # --- Экспорт PDF ------------------------------------------------------------
 
 def export_pdf(pptx, pdf):
-    """PDF из pptx в путь pdf: LibreOffice, иначе PowerPoint (Windows — pywin32, macOS — AppleScript).
-    Если ни один способ недоступен или экспорт не удался — исключение."""
+    """PDF из pptx: LibreOffice, иначе PowerPoint."""
     soffice = (shutil.which("soffice") or shutil.which("libreoffice")
                or next((p for p in [r"C:\Program Files\LibreOffice\program\soffice.exe",
                                     "/Applications/LibreOffice.app/Contents/MacOS/soffice"]
@@ -943,8 +929,7 @@ def export_pdf(pptx, pdf):
     if sys.platform == "darwin" and Path("/Applications/Microsoft PowerPoint.app").exists():
         box = Path.home() / "Library/Containers/com.microsoft.Powerpoint/Data/Documents/pde-solver-export"
         box.mkdir(parents=True, exist_ok=True)
-        # Копия с уникальным именем, и обращаемся к ней по имени: презентации, открытые
-        # в PowerPoint пользователем (в том числе прежний PDE-Solver.pptx), не затрагиваются.
+        # Работаем с копией, чтобы не задеть презентации, открытые в PowerPoint.
         tag = f"pde-export-{os.getpid()}"
         src, dst = box / f"{tag}.pptx", box / f"{tag}.pdf"
         try:

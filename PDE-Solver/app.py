@@ -1,8 +1,3 @@
-"""Стенд: стационарное распределение температуры в комнате.
-
-Запуск:  python app.py  →  http://127.0.0.1:8050
-"""
-
 import copy
 import json
 import math
@@ -21,7 +16,7 @@ TOLERANCE = 1e-6
 FIELDS = OrderedDict()
 _last = {"T": None}
 
-SLIDERS = ["spot-x", "spot-y", "spot-sx", "spot-sy", "amp", "wave-m", "wave-n"]
+SLIDERS = ["spot-x", "spot-y", "spot-sx", "spot-sy", "amp", "periodic-m", "periodic-n"]
 
 
 def params_key(params):
@@ -56,8 +51,7 @@ def field_for(params):
     return FIELDS[key]
 
 
-# В Dash 4 у ползунка есть поле ввода числа; на стенде оно не нужно.
-# В Dash 2–3 такого свойства нет, поэтому передаём его только при поддержке.
+# Поле ввода числа у ползунка (есть в Dash 4) на стенде не нужно.
 SLIDER_EXTRA = ({"allow_direct_input": False}
                 if "allow_direct_input" in dcc.Slider().available_properties else {})
 
@@ -88,8 +82,8 @@ controls = html.Aside(className="panel", children=[
     slider("spot-sy", "Ширина по Y, м", 0.15, 0.9, 0.01, s0[3], marks([0.15, 0.5, 0.9], 2)),
     slider("amp", "Интенсивность A, °C", 0, 100, 5, DEFAULT_PARAMS["amp"], marks([0, 50, 100], 0)),
     html.Div(className="pair", children=[
-        slider("wave-m", "Волны m", 0, 6, 1, DEFAULT_PARAMS["m"], marks([0, 3, 6], 0)),
-        slider("wave-n", "Волны n", 0, 6, 1, DEFAULT_PARAMS["n"], marks([0, 3, 6], 0)),
+        slider("periodic-m", "Узор m", 0, 6, 1, DEFAULT_PARAMS["m"], marks([0, 3, 6], 0)),
+        slider("periodic-n", "Узор n", 0, 6, 1, DEFAULT_PARAMS["n"], marks([0, 3, 6], 0)),
     ]),
     html.H2("Срезы"),
     slider("slice-z", "Горизонтальный срез z, м", 0.1, 2.5, 0.05, DEFAULT_VIEW["z"],
@@ -211,7 +205,7 @@ def ceiling_map(params, live, x, y, sx, sy, amp, m, n, selected, profile, axis_n
             if trigger in SLIDERS[:4]:
                 spot[SLIDERS.index(trigger)] = value
             else:
-                preview[{"amp": "amp", "wave-m": "m", "wave-n": "n"}[trigger]] = value
+                preview[{"amp": "amp", "periodic-m": "m", "periodic-n": "n"}[trigger]] = value
     view = {"axis": axis_name, "pos": pos_drag if pos_drag is not None else pos, "profile": profile}
     return ceiling_map_figure(preview, selected, view)
 
@@ -326,7 +320,7 @@ def _label(id_, digits, unit):
 
 
 for _id, _d, _u in [("spot-x", 2, " м"), ("spot-y", 2, " м"), ("spot-sx", 2, " м"),
-                    ("spot-sy", 2, " м"), ("amp", 0, " °C"), ("wave-m", 0, ""), ("wave-n", 0, ""),
+                    ("spot-sy", 2, " м"), ("amp", 0, " °C"), ("periodic-m", 0, ""), ("periodic-n", 0, ""),
                     ("slice-z", 2, " м"), ("vslice-pos", 2, " м"), ("iso-t", 1, " °C")]:
     _label(_id, _d, _u)
 
